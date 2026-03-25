@@ -1,8 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using NoteApp.API.Data;
-using NoteApp.API.Models;
+using NoteApp.API.Repositories.Interfaces;
+using NoteApp.API.Services.Interfaces;
 using System.Security.Claims;
 
 namespace NoteApp.API.Controllers;
@@ -12,28 +11,48 @@ namespace NoteApp.API.Controllers;
 [Authorize]
 public class NotesController : ControllerBase
 {
-    private readonly AppDbContext _db;
+    private readonly INoteService _notes;
+    private readonly IShareService _shares;
+    private readonly IUserProfileRepository _userProfiles;
 
-    public NotesController(AppDbContext db)
+    public NotesController(INoteService notes, IShareService shares, IUserProfileRepository userProfiles)
     {
-        _db = db;
+        _notes = notes;
+        _shares = shares;
+        _userProfiles = userProfiles;
     }
 
-    private Guid GetUserId()
-    {
-        var userId = User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
-        return Guid.Parse(userId!);
-    }
+    private Guid GetUserId() =>
+        Guid.Parse(User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
-    // GET api/notes
+    private string GetEmail() =>
+        User.FindFirstValue("email") ?? string.Empty;
+
+    // GET api/notes?page=1&pageSize=20&includeArchived=false
     [HttpGet]
-    public async Task<IActionResult> GetAll()
+    public async Task<IActionResult> GetAll(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        [FromQuery] bool includeArchived = false)
     {
-        var userId = GetUserId();
-        var notes = await _db.Notes
-            .Where(n => n.UserId == userId)
-            .OrderByDescending(n => n.UpdatedAt)
-            .ToListAsync();
+        await _userProfiles.UpsertAsync(GetUserId(), GetEmail());
+        var (notes, total) = await _notes.GetAllAsync(GetUserId(), includeArchived, page, pageSize);
+        return Ok(new { items = notes, totalCount = total, page, pageSize });
+    }
+
+    // GET api/notes/shared
+    [HttpGet("shared")]
+    public async Task<IActionResult> GetShared()
+    {
+        var shared = await _shares.GetNotesSharedWithMeAsync(GetEmail());
+        return Ok(shared);
+    }
+
+    // GET api/notes/search?q=&includeArchived=false
+    [HttpGet("search")]
+    public async Task<IActionResult> Search([FromQuery] string q, [FromQuery] bool includeArchived = false)
+    {
+        var notes = await _notes.SearchAsync(GetUserId(), q, includeArchived);
         return Ok(notes);
     }
 
@@ -41,8 +60,7 @@ public class NotesController : ControllerBase
     [HttpGet("{id}")]
     public async Task<IActionResult> GetById(Guid id)
     {
-        var userId = GetUserId();
-        var note = await _db.Notes.FirstOrDefaultAsync(n => n.Id == id && n.UserId == userId);
+        var note = await _notes.GetByIdAsync(id, GetUserId(), GetEmail());
         if (note == null) return NotFound();
         return Ok(note);
     }
@@ -51,14 +69,7 @@ public class NotesController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] NoteRequest request)
     {
-        var note = new Note
-        {
-            UserId = GetUserId(),
-            Title = request.Title,
-            Content = request.Content
-        };
-        _db.Notes.Add(note);
-        await _db.SaveChangesAsync();
+        var note = await _notes.CreateAsync(GetUserId(), request.Title, request.Content, request.IsEncrypted);
         return CreatedAtAction(nameof(GetById), new { id = note.Id }, note);
     }
 
@@ -66,14 +77,8 @@ public class NotesController : ControllerBase
     [HttpPut("{id}")]
     public async Task<IActionResult> Update(Guid id, [FromBody] NoteRequest request)
     {
-        var userId = GetUserId();
-        var note = await _db.Notes.FirstOrDefaultAsync(n => n.Id == id && n.UserId == userId);
+        var note = await _notes.UpdateAsync(id, GetUserId(), GetEmail(), request.Title, request.Content);
         if (note == null) return NotFound();
-
-        note.Title = request.Title;
-        note.Content = request.Content;
-        note.UpdatedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync();
         return Ok(note);
     }
 
@@ -81,28 +86,19 @@ public class NotesController : ControllerBase
     [HttpDelete("{id}")]
     public async Task<IActionResult> Delete(Guid id)
     {
-        var userId = GetUserId();
-        var note = await _db.Notes.FirstOrDefaultAsync(n => n.Id == id && n.UserId == userId);
-        if (note == null) return NotFound();
-
-        _db.Notes.Remove(note);
-        await _db.SaveChangesAsync();
+        var deleted = await _notes.DeleteAsync(id, GetUserId());
+        if (!deleted) return NotFound();
         return NoContent();
     }
 
-    // GET api/notes/search?q=
-    [HttpGet("search")]
-    public async Task<IActionResult> Search([FromQuery] string q)
+    // PATCH api/notes/{id}/archive
+    [HttpPatch("{id}/archive")]
+    public async Task<IActionResult> ToggleArchive(Guid id)
     {
-        var userId = GetUserId();
-        var notes = await _db.Notes
-            .Where(n => n.UserId == userId &&
-                (n.Title.ToLower().Contains(q.ToLower()) ||
-                 n.Content.ToLower().Contains(q.ToLower())))
-            .OrderByDescending(n => n.UpdatedAt)
-            .ToListAsync();
-        return Ok(notes);
+        var note = await _notes.ToggleArchiveAsync(id, GetUserId());
+        if (note == null) return NotFound();
+        return Ok(note);
     }
 }
 
-public record NoteRequest(string Title, string Content);
+public record NoteRequest(string Title, string Content, bool IsEncrypted = false);
