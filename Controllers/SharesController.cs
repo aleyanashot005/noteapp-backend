@@ -16,7 +16,7 @@ public class SharesController : ControllerBase
     public SharesController(IShareService shares) => _shares = shares;
 
     private Guid GetUserId() =>
-        Guid.Parse(User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        Guid.Parse(User.FindFirstValue("sub")!);
 
     private string GetEmail() =>
         User.FindFirstValue("email") ?? string.Empty;

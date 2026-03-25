@@ -23,7 +23,7 @@ public class NotesController : ControllerBase
     }
 
     private Guid GetUserId() =>
-        Guid.Parse(User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        Guid.Parse(User.FindFirstValue("sub")!);
 
     private string GetEmail() =>
         User.FindFirstValue("email") ?? string.Empty;
@@ -35,7 +35,9 @@ public class NotesController : ControllerBase
         [FromQuery] int pageSize = 20,
         [FromQuery] bool includeArchived = false)
     {
-        await _userProfiles.UpsertAsync(GetUserId(), GetEmail());
+        var email = GetEmail();
+        if (!string.IsNullOrEmpty(email))
+            await _userProfiles.UpsertAsync(GetUserId(), email);
         var (notes, total) = await _notes.GetAllAsync(GetUserId(), includeArchived, page, pageSize);
         return Ok(new { items = notes, totalCount = total, page, pageSize });
     }
@@ -69,7 +71,7 @@ public class NotesController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] NoteRequest request)
     {
-        var note = await _notes.CreateAsync(GetUserId(), request.Title, request.Content, request.IsEncrypted);
+        var note = await _notes.CreateAsync(GetUserId(), request.Title, request.Content, request.IsEncrypted, request.Color);
         return CreatedAtAction(nameof(GetById), new { id = note.Id }, note);
     }
 
@@ -77,7 +79,16 @@ public class NotesController : ControllerBase
     [HttpPut("{id}")]
     public async Task<IActionResult> Update(Guid id, [FromBody] NoteRequest request)
     {
-        var note = await _notes.UpdateAsync(id, GetUserId(), GetEmail(), request.Title, request.Content);
+        var note = await _notes.UpdateAsync(id, GetUserId(), GetEmail(), request.Title, request.Content, request.Color);
+        if (note == null) return NotFound();
+        return Ok(note);
+    }
+
+    // PATCH api/notes/{id}/color
+    [HttpPatch("{id}/color")]
+    public async Task<IActionResult> UpdateColor(Guid id, [FromBody] ColorRequest request)
+    {
+        var note = await _notes.UpdateColorAsync(id, GetUserId(), request.Color);
         if (note == null) return NotFound();
         return Ok(note);
     }
@@ -101,4 +112,5 @@ public class NotesController : ControllerBase
     }
 }
 
-public record NoteRequest(string Title, string Content, bool IsEncrypted = false);
+public record NoteRequest(string Title, string Content, bool IsEncrypted = false, string? Color = null);
+public record ColorRequest(string? Color);

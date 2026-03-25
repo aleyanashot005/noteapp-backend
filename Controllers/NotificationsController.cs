@@ -16,6 +16,7 @@ public class NotificationsController : ControllerBase
 
     private string GetEmail() =>
         User.FindFirstValue("email") ?? string.Empty;
+    // Note: MapInboundClaims=false keeps "email" as-is from the Supabase JWT
 
     // GET api/notifications
     [HttpGet]

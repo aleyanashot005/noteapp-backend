@@ -31,21 +31,21 @@ public class NoteService : INoteService
         return null;
     }
 
-    public Task<Note> CreateAsync(Guid userId, string title, string content, bool isEncrypted)
+    public Task<Note> CreateAsync(Guid userId, string title, string content, bool isEncrypted, string? color = null)
         => _notes.CreateAsync(new Note
         {
             UserId = userId,
             Title = title,
             Content = content,
-            IsEncrypted = isEncrypted
+            IsEncrypted = isEncrypted,
+            Color = color
         });
 
-    public async Task<Note?> UpdateAsync(Guid id, Guid userId, string userEmail, string title, string content)
+    public async Task<Note?> UpdateAsync(Guid id, Guid userId, string userEmail, string title, string content, string? color = null)
     {
         var note = await _notes.GetByIdAsync(id, userId);
         if (note == null)
         {
-            // Check shared edit permission
             var share = await _shares.GetByNoteAndEmailAsync(id, userEmail);
             if (share == null || share.Permission != SharePermission.Edit) return null;
             note = await _notes.GetByIdAnyOwnerAsync(id);
@@ -54,6 +54,16 @@ public class NoteService : INoteService
 
         note.Title = title;
         note.Content = content;
+        note.Color = color;
+        note.UpdatedAt = DateTime.UtcNow;
+        return await _notes.UpdateAsync(note);
+    }
+
+    public async Task<Note?> UpdateColorAsync(Guid id, Guid userId, string? color)
+    {
+        var note = await _notes.GetByIdAsync(id, userId);
+        if (note == null) return null;
+        note.Color = color;
         note.UpdatedAt = DateTime.UtcNow;
         return await _notes.UpdateAsync(note);
     }

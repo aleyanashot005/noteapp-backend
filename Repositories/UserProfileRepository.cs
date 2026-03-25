@@ -13,21 +13,12 @@ public class UserProfileRepository : IUserProfileRepository
 
     public async Task UpsertAsync(Guid userId, string email)
     {
-        var profile = await _db.UserProfiles.FindAsync(userId);
-        if (profile == null)
-        {
-            _db.UserProfiles.Add(new UserProfile
-            {
-                UserId = userId,
-                Email = email
-            });
-        }
-        else
-        {
-            profile.Email = email;
-            profile.LastSeenAt = DateTime.UtcNow;
-        }
-        await _db.SaveChangesAsync();
+        await _db.Database.ExecuteSqlRawAsync(
+            @"INSERT INTO ""UserProfiles"" (""UserId"", ""Email"", ""IsAdmin"", ""CreatedAt"", ""LastSeenAt"")
+              VALUES ({0}, {1}, false, {2}, {2})
+              ON CONFLICT (""UserId"") DO UPDATE
+              SET ""Email"" = EXCLUDED.""Email"", ""LastSeenAt"" = EXCLUDED.""LastSeenAt""",
+            userId, email, DateTime.UtcNow);
     }
 
     public Task<List<UserProfile>> GetAllAsync()

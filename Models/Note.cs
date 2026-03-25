@@ -8,6 +8,7 @@ public class Note
     public string Content { get; set; } = string.Empty;
     public bool IsArchived { get; set; } = false;
     public bool IsEncrypted { get; set; } = false;
+    public string? Color { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 

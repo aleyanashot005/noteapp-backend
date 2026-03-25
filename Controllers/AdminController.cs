@@ -22,9 +22,23 @@ public class AdminController : ControllerBase
     }
 
     private Guid GetUserId() =>
-        Guid.Parse(User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        Guid.Parse(User.FindFirstValue("sub")!);
 
     private async Task<bool> IsAdminAsync() => await _userProfiles.IsAdminAsync(GetUserId());
+
+    // GET api/admin/whoami  — temporary debug endpoint
+    [HttpGet("whoami")]
+    public async Task<IActionResult> WhoAmI()
+    {
+        var userId = GetUserId();
+        var profile = await _db.UserProfiles.FindAsync(userId);
+        return Ok(new
+        {
+            userId,
+            claimedEmail = User.FindFirstValue("email"),
+            profile = profile == null ? null : new { profile.UserId, profile.Email, profile.IsAdmin }
+        });
+    }
 
     // GET api/admin/stats
     [HttpGet("stats")]
